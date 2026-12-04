@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ]; then
+  getent passwd rustdesk-monitor >/dev/null || adduser --system --group --no-create-home --home /var/lib/rustdesk-monitor rustdesk-monitor
+  install -d -o rustdesk-monitor -g rustdesk-monitor -m 700 /var/lib/rustdesk-monitor
+  umask 077
+  for f in clients.json mqtt.json; do
+    if [ ! -e "/var/lib/rustdesk-monitor/$f" ]; then
+      case "$f" in clients.json) printf '{}\n';; mqtt.json) printf '{"enabled":false}\n';; esac > "/var/lib/rustdesk-monitor/$f"
+      chown rustdesk-monitor:rustdesk-monitor "/var/lib/rustdesk-monitor/$f"
+    fi
+  done
+  if [ ! -e /var/lib/rustdesk-monitor/instance-id ]; then
+    python3 -c 'import secrets; print(secrets.token_hex(8))' > /var/lib/rustdesk-monitor/instance-id
+    chown rustdesk-monitor:rustdesk-monitor /var/lib/rustdesk-monitor/instance-id
+  fi
+  if [ ! -e /var/lib/rustdesk-monitor/admin-auth.json ]; then
+    python3 /usr/lib/rustdesk-monitor/admin_auth.py --initialize
+  fi
+  runuser -u rustdesk-monitor -- python3 /usr/lib/rustdesk-monitor/tls_manager.py initialize >/dev/null
+  runuser -u rustdesk-monitor -- python3 /usr/lib/rustdesk-monitor/stats_store.py initialize
+  for unit in rustdesk-monitor.service rustdesk-mqtt.service rustdesk-discovery.timer rustdesk-history.timer; do
+    deb-systemd-helper enable "$unit" >/dev/null || true
+  done
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    deb-systemd-invoke restart rustdesk-monitor.service rustdesk-mqtt.service rustdesk-discovery.timer rustdesk-history.timer || true
+  fi
+fi

@@ -1,0 +1,41 @@
+RustDesk Monitor 0.7.0 - local and SSH preview
+===========================================
+Independent monitor; not an official RustDesk package.
+Requires a Debian-family system with Python 3 and python3-paho-mqtt >= 2.0
+(e.g. Debian 13; other distributions with compatible dependencies).
+Designed for native RustDesk OSS installations using HBBS/HBBR 1.1.16.
+
+Install on a NEW system with an existing RustDesk installation:
+  sudo apt install ./rustdesk-monitor_0.7.0_all.deb
+Do not install over a manually installed prototype without migrating its
+systemd units and settings first.
+
+Open the web UI on TCP 8080. Default binding: first suitable RFC1918 IPv4
+interface (default-route interface preferred); otherwise loopback only.
+Default allowlist: that private subnet and localhost. Use an SSH tunnel
+if bound to loopback. Customize /etc/rustdesk-monitor/config.json and
+restart rustdesk-monitor, rustdesk-mqtt and rustdesk-discovery.timer.
+Set hbbs_host to a non-loopback address of the LOCAL RustDesk server;
+the native OnlineRequest path is distinct from the loopback command port.
+Initial login: admin. Retrieve the one-time password from
+/root/rustdesk-monitor-initial-password, change it in the web interface,
+then remove the initial-password file.
+Password reset: sudo python3 /usr/lib/rustdesk-monitor/admin_auth.py
+HTTPS is enabled by default; see HTTPS.md. Use a trusted certificate or
+an SSH tunnel with verified certificate. No WAN ports are opened by the package.
+MQTT is disabled until configured via /settings. Discovery prefix defaults
+to homeassistant; each installation has a random instance identifier.
+MQTT account password is stored in a mode-0600 state file; TLS optional.
+LAN Discovery broadcasts locally every 60s when enabled and a private
+interface is available; the returned metadata is unverified.
+Names never override manual aliases; LAN-discovered devices may use a
+different HBBS server. iOS does not implement a responder.
+Username and MAC are not published to MQTT.
+HBBS database and HBBR logs must be readable by the service account.
+Do not grant access to the RustDesk private key. SQLite opens read-only.
+Adjust paths in config.json if required. See REMOTE.md for SSH mode.
+No P2P session visibility. History is based on the bounded HBBR log.
+State is retained on package removal including purge (manual backup/cleanup).
+This preview is not a tested production release; validate on your OS.
+
+For Docker installations see DOCKER.md.

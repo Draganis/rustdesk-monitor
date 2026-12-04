@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+for u in rustdesk-monitor.service rustdesk-mqtt.service rustdesk-discovery.service; do
+  if [ -f "/etc/systemd/system/$u" ] && grep -q '/opt/rustdesk-monitor/' "/etc/systemd/system/$u"; then
+    echo "Legacy prototype detected. Use the documented migration helper first." >&2
+    exit 1
+  fi
+done

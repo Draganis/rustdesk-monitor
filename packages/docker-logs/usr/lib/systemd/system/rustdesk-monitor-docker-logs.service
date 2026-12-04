@@ -1,0 +1,13 @@
+[Unit]
+Description=Export bounded logs from configured RustDesk HBBR container
+After=docker.service
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/rustdesk-monitor-docker-logs
+UMask=0077
+TimeoutStartSec=25
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/rustdesk-monitor-docker

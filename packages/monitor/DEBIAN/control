@@ -1,0 +1,10 @@
+Package: rustdesk-monitor
+Version: 0.7.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: RustDesk Monitor Project <maintainer@example.invalid>
+Depends: openssl, openssh-client, python3 (>= 3.9), python3-paho-mqtt (>= 2.0), iproute2, adduser, systemd, init-system-helpers
+Description: Read-only monitor for local RustDesk OSS servers
+ Native HBBS online queries, HBBR relay status, LAN discovery,
+ authenticated web interface and optional MQTT discovery for Home Assistant.

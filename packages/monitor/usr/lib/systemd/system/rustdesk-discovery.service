@@ -1,0 +1,12 @@
+[Unit]
+Description=RustDesk LAN Discovery probe
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=rustdesk-monitor
+Group=rustdesk-monitor
+ExecStart=/usr/bin/python3 /usr/lib/rustdesk-monitor/discovery.py
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=15

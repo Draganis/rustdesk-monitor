@@ -1,0 +1,15 @@
+[Unit]
+Description=RustDesk read-only live monitor
+After=network-online.target rustdesk-hbbs.service rustdesk-hbbr.service
+Wants=network-online.target
+[Service]
+Type=simple
+User=rustdesk-monitor
+Group=rustdesk-monitor
+ExecStart=/usr/bin/python3 /usr/lib/rustdesk-monitor/web.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,154 @@
+#!/usr/bin/python3
+import json, socket, sqlite3, re, ipaddress, subprocess, time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from collections import deque
+
+import sys
+settings=Path("/etc/rustdesk-monitor-collector/config.json")
+if len(sys.argv)==3 and sys.argv[1]=="--config": settings=Path(sys.argv[2])
+elif len(sys.argv)!=1: raise SystemExit("Usage: rustdesk-monitor-snapshot [--config FILE]")
+cfg={"hbbs_host":"auto","hbbs_nat_port":21115,"hbbr_port":21117,"hbbr_ws_port":21119,"rustdesk_data_dir":"/var/lib/rustdesk-server","hbbr_log":"/var/log/rustdesk-server/hbbr.log"}
+if settings.exists(): cfg.update(json.loads(settings.read_text()))
+BACKEND=cfg.get("backend","native")
+if BACKEND not in ("native","docker-host","docker-bridge"): raise ValueError("invalid backend")
+HBBS_HOST=cfg["hbbs_host"]
+if HBBS_HOST=="auto":
+    rows=json.loads(subprocess.check_output(["ip","-j","-4","addr","show","scope","global"],text=True,timeout=4))
+    ips=[a["local"] for r in rows if "UP" in r.get("flags",[]) for a in r.get("addr_info",[]) if a.get("family")=="inet"]
+    if not ips: raise RuntimeError("No non-loopback IPv4; set hbbs_host")
+    HBBS_HOST=ips[0]
+HBBS_PORT=int(cfg["hbbs_nat_port"]); HBBR_PORT=int(cfg["hbbr_port"]); HBBR_WS_PORT=int(cfg["hbbr_ws_port"]); HBBR_HOST="127.0.0.1"
+BASE=Path(cfg["rustdesk_data_dir"]); LOG=Path(cfg["hbbr_log"])
+DISCOVERY_ENABLED=False
+
+def varint(n):
+    b=bytearray()
+    while n>=128: b.append((n&127)|128); n>>=7
+    b.append(n); return bytes(b)
+def field(n,b): return varint(n*8+2)+varint(len(b))+b
+def readvar(b,i):
+    v=0
+    for shift in range(0,70,7):
+        x=b[i]; i+=1; v|=(x&127)<<shift
+        if not x&128: return v,i
+    raise ValueError("invalid varint")
+def unpack(b,n):
+    i=0
+    while i<len(b):
+        tag,i=readvar(b,i)
+        if tag&7 != 2: raise ValueError("unexpected protobuf field")
+        size,i=readvar(b,i)
+        if i+size>len(b): raise ValueError("short protobuf")
+        if tag>>3==n: return b[i:i+size]
+        i+=size
+    raise ValueError("missing field")
+def exact(s,n):
+    b=b""
+    while len(b)<n:
+        x=s.recv(n-len(b))
+        if not x: raise EOFError("short RustDesk response")
+        b+=x
+    return b
+def online(ids):
+    # An empty inventory still requires a live HBBS probe.
+    empty=not ids
+    if empty: ids=["0"]
+    out={}
+    for offset in range(0,len(ids),100):
+        batch=ids[offset:offset+100]
+        p=field(23,b"".join(field(2,i.encode()) for i in batch))
+        h=next(h for h in range(1,5) if len(p)<1<<(8*h-2))
+        with socket.create_connection((HBBS_HOST,HBBS_PORT),3) as s:
+            s.sendall(((len(p)<<2)|(h-1)).to_bytes(h,"little")+p)
+            b=exact(s,1); h=(b[0]&3)+1
+            n=int.from_bytes(b+exact(s,h-1),"little")>>2
+            if n>65536: raise ValueError("oversized response")
+            states=unpack(unpack(exact(s,n),24),1)
+            if len(states)!=(len(batch)+7)//8: raise ValueError("invalid online bitset")
+            out.update({i:bool(states[j//8] & (128>>(j%8))) for j,i in enumerate(batch)})
+    return {} if empty else out
+def norm(ip):
+    try:
+        a=ipaddress.ip_address(ip)
+        return str(getattr(a,"ipv4_mapped",None) or a)
+    except ValueError: return ip
+def endpoint(s):
+    ip,port=s.rsplit(":",1)
+    return norm(ip.strip("[]")),int(port)
+def command(port,cmd):
+    with socket.create_connection((HBBR_HOST,port),3) as s:
+        s.sendall(cmd.encode())
+        chunks=[]
+        while True:
+            x=s.recv(16384)
+            if not x: break
+            chunks.append(x)
+            if sum(map(len,chunks))>262144: raise ValueError("oversized response")
+        return b"".join(chunks).decode()
+def log_sessions():
+    if BACKEND=="docker-host" and time.time()-LOG.stat().st_mtime>90:
+        raise RuntimeError("Docker HBBR log export stale (>90s)")
+    pending={}; paired={}; history=[]
+    # Only retain recent bounded log history; active state crosschecked against sockets.
+    with LOG.open("rb") as f:
+        f.seek(max(0,LOG.stat().st_size-2_000_000))
+        if f.tell(): f.readline()
+        for raw in f:
+            line=raw.decode(errors="replace").strip()
+            ts=line[1:line.index("]")] if line.startswith("[") and "]" in line else ""
+            m=re.search(r"New relay request (\S+) from (\S+)",line)
+            if m:
+                pending[m[1]]=endpoint(m[2]); continue
+            m=re.search(r"Relayrequest (\S+) from (\S+) got paired",line)
+            if m:
+                x={"session":m[1],"started":ts,"a":pending.pop(m[1],None),"b":endpoint(m[2])}
+                paired[x["b"]]=x; continue
+            m=re.search(r"Relay of (\S+) closed",line)
+            if m:
+                x=paired.pop(endpoint(m[1]),None)
+                if x: history.append(dict(x,ended=ts))
+    return list(paired.values()),history[-20:][::-1]
+def sockets():
+    result=subprocess.run(["/usr/bin/ss","-Htn","state","established",f"( sport = :{HBBR_PORT} or sport = :{HBBR_WS_PORT} )"],capture_output=True,text=True,check=True,timeout=3)
+    return {endpoint(l.split()[-1]) for l in result.stdout.splitlines() if l.strip()}
+def collect(ids):
+    errors={}
+    names={i:{} for i in ids}
+    devices={i:{"id":i,**v,"name":v.get("name") or i,"name_source":"manual" if v.get("name") else "id","ip_source":"manual" if v.get("ip") else None,"registered":False,"online":None} for i,v in names.items()}
+    try:
+        with sqlite3.connect("file:"+str(BASE/"db_v2.sqlite3")+"?mode=ro",uri=True,timeout=2) as c:
+            for i,created,info in c.execute("select id,created_at,info from peer"):
+                d=devices.setdefault(i,{"id":i,"name":i,"name_source":"id","online":None})
+                d.update(registered=True,registered_at=created)
+                d["ip"]=norm(json.loads(info).get("ip",""))
+                d["ip_source"]="hbbs"
+    except Exception as e: errors["database"]=str(e)
+    discovery={"last_scan":None,"error":None,"fresh":False,"responded":0}
+    try:
+        for i,v in online(list(devices)).items(): devices[i]["online"]=v
+    except Exception as e: errors["hbbs"]=str(e)
+    active=None; history=[]; usage=None; conns=None
+    try:
+        if BACKEND=="docker-bridge": raise RuntimeError("Docker bridge: relay sockets in container namespace unavailable")
+        conns=sockets()
+        pairs,history=log_sessions()
+        active=[x for x in pairs if x["b"] in conns and (x["a"] is None or tuple(x["a"]) in conns)]
+    except Exception as e: errors["relay_sessions"]=str(e)
+    try:
+        if BACKEND=="docker-bridge": raise RuntimeError("Docker bridge: loopback admin socket unavailable")
+        usage=command(HBBR_PORT,"u").splitlines()
+    except Exception as e: errors["hbbr"]=str(e)
+    return {"updated":datetime.now(timezone.utc).isoformat(),"clients":list(devices.values()),"relay_sessions":active,"relay_tcp_connections":sorted(conns) if conns is not None else None,"relay_usage":usage,"relay_history":history,"discovery":discovery,"errors":errors}
+
+if __name__=="__main__":
+    raw=sys.stdin.buffer.read(65537)
+    if len(raw)>65536: raise SystemExit("Request too large")
+    req=json.loads(raw or b"{}")
+    ids=req.get("ids",[])
+    if not isinstance(ids,list) or len(ids)>512 or any(not isinstance(i,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",i) for i in ids): raise SystemExit("Invalid IDs")
+    d=collect(ids)
+    d["schema"]=1
+    d["backend"]=BACKEND
+    print(json.dumps(d,ensure_ascii=False))

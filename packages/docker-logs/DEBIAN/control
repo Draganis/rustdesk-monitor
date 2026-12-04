@@ -1,0 +1,10 @@
+Package: rustdesk-monitor-docker-logs
+Version: 0.4.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: RustDesk Monitor Project <maintainer@example.invalid>
+Depends: python3 (>= 3.9), adduser, systemd, init-system-helpers
+Description: Optional root-managed HBBR Docker log exporter
+ Requires a working Docker CLI and daemon, configured by the administrator.
+ Does not grant Docker socket access to the monitoring service.
