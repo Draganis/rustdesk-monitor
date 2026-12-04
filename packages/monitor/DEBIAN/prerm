@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  deb-systemd-invoke stop rustdesk-history.timer rustdesk-history.service rustdesk-discovery.timer rustdesk-discovery.service rustdesk-mqtt.service rustdesk-monitor.service || true
+fi

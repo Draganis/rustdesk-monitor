@@ -1,0 +1,9 @@
+{
+  "hbbs_host": "auto",
+  "hbbs_nat_port": 21115,
+  "hbbr_port": 21117,
+  "hbbr_ws_port": 21119,
+  "rustdesk_data_dir": "/var/lib/rustdesk-server",
+  "hbbr_log": "/var/log/rustdesk-server/hbbr.log",
+  "backend": "native"
+}

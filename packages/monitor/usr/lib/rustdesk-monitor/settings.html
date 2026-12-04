@@ -1,0 +1,23 @@
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RustDesk Monitor · MQTT</title><style>
+:root{color-scheme:dark;font:16px system-ui;background:#101722;color:#e5edf7}body{max-width:740px;margin:32px auto;padding:0 18px}a{color:#8ac6ff}section{background:#192434;border:1px solid #2c3a4d;padding:22px;border-radius:12px;margin:20px 0}label{display:block;margin:14px 0 5px}input:not([type=checkbox]){width:100%;box-sizing:border-box;background:#101722;color:#e5edf7;border:1px solid #526179;border-radius:6px;padding:10px;font:inherit}button{background:#276b9a;color:white;padding:11px 20px;border:0;border-radius:6px;font:inherit;margin:18px 0}small,p{color:#aab8ca}#result{white-space:pre-wrap}h1{margin-bottom:4px}</style>
+<a href="/">← Live-Status</a> · <a href="/tls">HTTPS / Zertifikat</a> · <a href="/account">Admin-Kennwort ändern</a><h1>MQTT-Einstellungen</h1><p>Home Assistant Discovery · RustDesk Monitor</p><section><strong id="status">Status wird geladen…</strong><p id="detail"></p></section><section><form id="form">
+<label><input type="checkbox" id="enabled"> MQTT aktivieren</label>
+<label for="host">Broker / Hostname</label><input id="host" required>
+<label for="port">Port</label><input id="port" type="number" min="1" max="65535" required>
+<label for="username">Benutzername</label><input id="username" autocomplete="username">
+<label for="password">Broker-Passwort</label><input id="password" type="password" autocomplete="new-password"><small id="pwhelp">Wird nie zurückgegeben.</small>
+<label><input type="checkbox" id="clear_password"> Gespeichertes Passwort löschen</label>
+<label><input type="checkbox" id="tls"> MQTT über TLS (Zertifikatsprüfung)</label>
+<label for="topic">Basis-Topic</label><input id="topic" required>
+<label><input type="checkbox" id="discovery"> Home Assistant Discovery aktivieren</label>
+<label for="discovery_prefix">Discovery-Präfix</label><input id="discovery_prefix" required>
+<label for="interval">Sendeintervall (Sekunden)</label><input id="interval" type="number" min="5" max="300" required>
+
+<p>HTTPS schützt die Übertragung; prüfe das Zertifikat bzw. dessen Fingerabdruck. Bei Änderung des Discovery-Präfixes können alte Discovery-Einträge auf dem bisherigen Broker verbleiben.</p>
+<button type="submit">Speichern und anwenden</button><div id="result" role="status"></div>
+</form></section><script>
+const el=id=>document.getElementById(id);
+const bools=['enabled','tls','discovery'], fields=['host','port','username','topic','discovery_prefix','interval'];
+async function refresh(init=false){try{let r=await fetch('/api/mqtt',{cache:'no-store'});if(!r.ok)throw Error(r.status);let d=await r.json();el('status').textContent='MQTT: '+({disabled:'Deaktiviert',connected:'Verbunden',connecting:'Verbinde…',error:'Fehler'}[d.status.state]||d.status.state);el('detail').textContent=(d.status.detail||'')+(d.status.updated?' · '+new Date(d.status.updated).toLocaleString('de-DE'):'');if(init){for(let k of bools)el(k).checked=d.config[k];for(let k of fields)el(k).value=d.config[k]}el('pwhelp').textContent=d.config.password_set?'Passwort gespeichert; leer lassen, um es bei unverändertem Broker zu behalten.':'Kein Passwort gespeichert.'}catch(e){el('status').textContent='Statusabfrage fehlgeschlagen'}}
+el('form').addEventListener('submit',async e=>{e.preventDefault();let d={};for(let k of bools.concat('clear_password'))d[k]=el(k).checked;for(let k of fields.concat('password'))d[k]=el(k).value;try{let r=await fetch('/api/mqtt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});let j=await r.json();el('result').textContent=r.ok?'Gespeichert. Publisher übernimmt die Einstellungen automatisch.':j.error;if(r.ok){el('password').value='';el('clear_password').checked=false;refresh()}}catch(e){el('result').textContent='Speichern fehlgeschlagen'}});refresh(true);setInterval(refresh,3000)
+</script></html>

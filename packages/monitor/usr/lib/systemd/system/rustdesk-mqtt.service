@@ -1,0 +1,15 @@
+[Unit]
+Description=RustDesk MQTT publisher
+After=network-online.target rustdesk-monitor.service
+Wants=network-online.target
+[Service]
+Type=simple
+User=rustdesk-monitor
+Group=rustdesk-monitor
+ExecStart=/usr/bin/python3 /usr/lib/rustdesk-monitor/publisher.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+dist/
+__pycache__/
+*.pyc
+*.deb
+*.sqlite*
+*.pem
+*.key
+.env
+mqtt.json
+clients.json
+admin-auth.json
+known_hosts
+id_ed25519*

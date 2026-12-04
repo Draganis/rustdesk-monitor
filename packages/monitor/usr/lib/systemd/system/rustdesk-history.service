@@ -1,0 +1,12 @@
+[Unit]
+Description=Persist RustDesk monitor samples and observed relay sessions
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=rustdesk-monitor
+Group=rustdesk-monitor
+ExecStart=/usr/bin/python3 /usr/lib/rustdesk-monitor/stats_store.py
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=120

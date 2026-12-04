@@ -1,0 +1,9 @@
+Package: rustdesk-monitor-collector
+Version: 0.4.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: RustDesk Monitor Project <maintainer@example.invalid>
+Depends: python3 (>= 3.9), iproute2
+Description: Read-only SSH snapshot helper for RustDesk OSS
+ No daemon, web server, or SSH configuration changes.
